@@ -1,0 +1,71 @@
+# Builds upstream Cinephage under a URL prefix (build-time BASE_PATH) and
+# publishes it to this fork's package: ghcr.io/ik-ayika/cinephage:<prefix>-<sha>
+# and :<prefix>-latest. Upstream's published images are root-only.
+name: Homelab base-path image
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Upstream Cinephage/Cinephage ref (branch, tag or SHA)'
+        default: dev
+        required: true
+      base_path:
+        description: 'BASE_PATH to build for'
+        default: /media
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout upstream
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Cinephage/Cinephage
+          ref: ${{ inputs.ref }}
+
+      - name: Compute tags
+        id: meta
+        env:
+          BASE_PATH: ${{ inputs.base_path }}
+        run: |
+          case "$BASE_PATH" in /[A-Za-z0-9._~-]*) ;; *) echo "base_path must look like /media"; exit 1;; esac
+          prefix="$(echo "${BASE_PATH#/}" | tr '/' '-')"
+          sha="$(git rev-parse --short=8 HEAD)"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "version=dev-${prefix}-${sha}"
+            echo "tags=${image}:${prefix}-${sha},${image}:${prefix}-latest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            BASE_PATH=${{ inputs.base_path }}
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            VCS_REF=${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=base-path
+          cache-to: type=gha,mode=max,scope=base-path
