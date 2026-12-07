@@ -473,7 +473,7 @@
 		} else {
 			url.searchParams.set(key, value);
 		}
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	function clearFilters() {
@@ -483,7 +483,7 @@
 			url.searchParams.set('library', data.libraryScope.selected.slug);
 		}
 		url.searchParams.delete('q');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	function handleMonitorAll() {

@@ -40,6 +40,7 @@
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { stripBase } from '#lib/paths.js';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -353,7 +354,7 @@
 		const url = new URL(page.url.href);
 		applyFacetChange(url.searchParams, filters, facetGroups, facetId, value);
 		url.searchParams.set('page', '1');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	/**
@@ -367,14 +368,14 @@
 		const nextKind: KindFilter = isKindId(nextType) ? nextType : 'all';
 		applyKindChange(url.searchParams, filters, nextKind);
 		url.searchParams.set('page', '1');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	function resetFilters() {
 		const url = new URL(page.url.href);
 		applyReset(url.searchParams, facetGroups);
 		url.searchParams.delete('page');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	function toggleExcludeInLibrary() {
@@ -382,7 +383,7 @@
 		if (excludeInLibrary) url.searchParams.delete('exclude_in_library');
 		else url.searchParams.set('exclude_in_library', 'true');
 		url.searchParams.set('page', '1');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	let isFilterOpen = $state(false);
