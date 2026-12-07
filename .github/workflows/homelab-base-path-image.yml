@@ -1,4 +1,4 @@
-# Builds upstream Cinephage under a URL prefix (build-time BASE_PATH) and
+# Builds Cinephage (upstream by default) under a URL prefix (build-time BASE_PATH) and
 # publishes it to this fork's package: ghcr.io/ik-ayika/cinephage:<prefix>-<sha>
 # and :<prefix>-latest. Upstream's published images are root-only.
 name: Homelab base-path image
@@ -6,8 +6,12 @@ name: Homelab base-path image
 on:
   workflow_dispatch:
     inputs:
+      repository:
+        description: 'Repository to build (upstream, or this fork for unmerged fixes)'
+        default: Cinephage/Cinephage
+        required: true
       ref:
-        description: 'Upstream Cinephage/Cinephage ref (branch, tag or SHA)'
+        description: 'Ref in that repository (branch, tag or full SHA)'
         default: dev
         required: true
       base_path:
@@ -23,10 +27,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout upstream
+      - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Cinephage/Cinephage
+          repository: ${{ inputs.repository }}
           ref: ${{ inputs.ref }}
 
       - name: Compute tags
