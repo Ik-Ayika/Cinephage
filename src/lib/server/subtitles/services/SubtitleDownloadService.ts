@@ -61,6 +61,8 @@ import {
 	selectSubtitleZipEntry
 } from '../subtitle-content';
 import AdmZip from 'adm-zip';
+import { decodeToUtf8 } from '../encoding';
+import { checkRuntimeFit, mergeStackedSrtCues, SubtitleMismatchError } from '../subtitle-sanity';
 
 /**
  * Service for downloading and managing subtitle files
@@ -139,7 +141,8 @@ export class SubtitleDownloadService {
 			mediaPath,
 			videoFileName: basename(file.relativePath),
 			format: result.format,
-			disableAutoSync: movie[0].scoringProfileId === 'streamer'
+			disableAutoSync: movie[0].scoringProfileId === 'streamer',
+			videoRuntimeSec: file.mediaInfo?.runtime ?? null
 		});
 	}
 
@@ -200,7 +203,8 @@ export class SubtitleDownloadService {
 			mediaPath,
 			videoFileName: basename(file.relativePath),
 			format: result.format,
-			disableAutoSync: seriesData[0].scoringProfileId === 'streamer'
+			disableAutoSync: seriesData[0].scoringProfileId === 'streamer',
+			videoRuntimeSec: file.mediaInfo?.runtime ?? null
 		});
 	}
 
@@ -300,6 +304,8 @@ export class SubtitleDownloadService {
 			videoFileName: string;
 			format: SubtitleFormat;
 			disableAutoSync?: boolean;
+			/** Video length from media info, for the wrong-cut check. */
+			videoRuntimeSec?: number | null;
 		}
 	): Promise<SubtitleDownloadResult> {
 		const providerManager = getSubtitleProviderManager();
@@ -369,6 +375,13 @@ export class SubtitleDownloadService {
 		// Canonicalize through the server boundary: unknown provider language
 		// values become `und`, never an invented or raw non-canonical tag.
 		const normalizedLanguage = normalizeLanguageTag(result.language);
+
+		content = await this.checkAndCleanContent(content, detectedFormat, result, {
+			movieId: options.movieId,
+			episodeId: options.episodeId,
+			language: normalizedLanguage,
+			videoRuntimeSec: options.videoRuntimeSec
+		});
 
 		// Generate filename using the detected extension (never a hardcoded srt).
 		const subtitleFileName = this.generateFileName(
@@ -615,6 +628,73 @@ export class SubtitleDownloadService {
 			wasUpgrade,
 			replacedSubtitleId
 		};
+	}
+
+	/**
+	 * Reject subtitles made for a different cut and fix stacked SRT cues.
+	 *
+	 * A wrong-cut subtitle is blacklisted (reason `out_of_sync`) so the next
+	 * search skips it, and a `SubtitleMismatchError` is thrown so automatic
+	 * acquisition can move on to the next candidate.
+	 */
+	private async checkAndCleanContent(
+		content: Buffer,
+		format: SubtitleFormat,
+		result: SubtitleSearchResult,
+		ctx: {
+			movieId?: string;
+			episodeId?: string;
+			language: string;
+			videoRuntimeSec?: number | null;
+		}
+	): Promise<Buffer> {
+		if (format !== 'srt' && format !== 'vtt' && format !== 'ass' && format !== 'ssa') {
+			return content;
+		}
+
+		const text = decodeToUtf8(content);
+
+		const fit = checkRuntimeFit(text, format, ctx.videoRuntimeSec);
+		if (!fit.ok) {
+			logger.warn(
+				{
+					provider: result.providerName,
+					providerSubtitleId: result.providerSubtitleId,
+					releaseName: result.releaseName,
+					reason: fit.reason
+				},
+				'Rejected subtitle made for a different cut'
+			);
+			try {
+				await db.insert(subtitleBlacklist).values({
+					movieId: ctx.movieId,
+					episodeId: ctx.episodeId,
+					providerId: result.providerId,
+					providerSubtitleId: result.providerSubtitleId,
+					language: ctx.language,
+					reason: 'out_of_sync'
+				});
+			} catch (error) {
+				logger.warn(
+					{ error: error instanceof Error ? error.message : String(error) },
+					'Failed to blacklist mismatched subtitle'
+				);
+			}
+			throw new SubtitleMismatchError(`Rejected ${result.providerName} subtitle: ${fit.reason}`);
+		}
+
+		if (format === 'srt') {
+			const stacked = mergeStackedSrtCues(text);
+			if (stacked.merged > 0) {
+				logger.info(
+					{ provider: result.providerName, merged: stacked.merged },
+					'Merged stacked subtitle cues so split captions read in order'
+				);
+				return Buffer.from(stacked.text, 'utf-8');
+			}
+		}
+
+		return content;
 	}
 
 	private async autoSyncSubtitle(
