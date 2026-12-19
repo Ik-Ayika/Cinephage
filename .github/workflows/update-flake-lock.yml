@@ -13,6 +13,8 @@ permissions:
 jobs:
   update-flake:
     name: Update Flake Lock
+    # Only upstream has the dev branch this job targets; forks would fail every run.
+    if: github.repository == 'Cinephage/Cinephage'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
