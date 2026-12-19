@@ -15,8 +15,13 @@
 
 import { getSubtitleSearchService } from './services/SubtitleSearchService.js';
 import { getSubtitleDownloadService } from './services/SubtitleDownloadService.js';
+import { SubtitleMismatchError } from './subtitle-sanity.js';
 import { LanguageProfileService } from './services/LanguageProfileService.js';
-import { selectBestCandidate, type CandidateRejectionReason } from './acquisition.js';
+import {
+	selectBestCandidate,
+	selectCandidates,
+	type CandidateRejectionReason
+} from './acquisition.js';
 import {
 	filterSearchEligible,
 	recordSearchFailure,
@@ -26,6 +31,9 @@ import { DEFAULT_MINIMUM_SCORE, requirementKey } from '#lib/shared/language-prof
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 import type { SubtitleDownloadResult, SubtitleSearchResult } from './types.js';
 import { createChildLogger } from '#lib/logging/index.js';
+
+/** How many candidates to try when earlier ones were made for a different cut. */
+const MAX_MISMATCH_ATTEMPTS = 3;
 
 const logger = createChildLogger({ module: 'SubtitleAutoSearch', logDomain: 'subtitles' });
 
@@ -343,12 +351,36 @@ async function acquireRequirements(
 			continue;
 		}
 
-		const best = selection.best;
+		// Try the best candidate first; when it turns out to be made for a
+		// different cut (rejected and blacklisted by the download service),
+		// fall through to the next acceptable one.
+		const candidates = selectCandidates(results, requirement, minScore).slice(
+			0,
+			MAX_MISMATCH_ATTEMPTS
+		);
+		if (candidates.length === 0) candidates.push(selection.best);
+		let best = candidates[0];
 		try {
-			const result =
-				ownerType === 'movie'
-					? await downloadService.downloadForMovie(ownerId, best)
-					: await downloadService.downloadForEpisode(ownerId, best);
+			let result: SubtitleDownloadResult | undefined;
+			for (let i = 0; i < candidates.length; i++) {
+				best = candidates[i];
+				try {
+					result =
+						ownerType === 'movie'
+							? await downloadService.downloadForMovie(ownerId, best)
+							: await downloadService.downloadForEpisode(ownerId, best);
+					break;
+				} catch (error) {
+					if (!(error instanceof SubtitleMismatchError) || i === candidates.length - 1) {
+						throw error;
+					}
+					logger.info(
+						{ ownerType, ownerId, language: requirement.tag, error: error.message },
+						'[SubtitleAutoSearch] Candidate made for a different cut; trying the next one'
+					);
+				}
+			}
+			if (!result) throw new Error('No subtitle candidate could be downloaded');
 
 			downloaded++;
 			if (!firstDownload) firstDownload = result;
