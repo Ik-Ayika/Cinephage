@@ -1670,7 +1670,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 			try {
 				// Check if the download still exists and can be removed
-				const downloadHash = item.infoHash || item.downloadId;
+				let downloadHash = item.infoHash || item.downloadId;
 				const download = await clientInstance.getDownload(downloadHash);
 
 				if (!download) {
@@ -1687,6 +1687,20 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					this.emit('queue:removed', item.id);
 					this.emitSSE('queue:removed', { id: item.id });
 					continue;
+				}
+
+				// Imported rows aren't polled, so one stored under a hybrid torrent's v2
+				// ID takes the reported hash here. Otherwise orphan cleanup, which runs
+				// next, would treat the torrent as untracked and remove it.
+				if (
+					item.protocol === 'torrent' &&
+					download.hash.toLowerCase() !== downloadHash.toLowerCase()
+				) {
+					downloadHash = download.hash;
+					await db
+						.update(downloadQueue)
+						.set({ downloadId: downloadHash, infoHash: downloadHash })
+						.where(eq(downloadQueue.id, item.id));
 				}
 
 				// Another live row can share this hash: a season pack re-grabbed for
@@ -1974,7 +1988,13 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		if (!queueItem.downloadId) return null;
 		try {
 			const download = await instance.getDownload(queueItem.downloadId);
-			return download ? { download, matchedBy: 'downloadId' } : null;
+			if (!download) return null;
+			// qBittorrent answers to a hybrid torrent's v2 ID but reports its v1 hash.
+			// Calling that an infoHash match makes the row take the reported hash.
+			const reportsOtherHash =
+				queueItem.protocol === 'torrent' &&
+				download.hash.toLowerCase() !== queueItem.downloadId.toLowerCase();
+			return { download, matchedBy: reportsOtherHash ? 'infoHash' : 'downloadId' };
 		} catch (error) {
 			logger.debug(
 				{
