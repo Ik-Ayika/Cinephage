@@ -644,6 +644,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					) {
 						return true;
 					}
+					// Seerr reports changed requests server-to-server. The endpoint
+					// itself checks the token Seerr was given.
+					if (path === '/api/seerr-sync/webhook') {
+						return true;
+					}
 					return false;
 				}
 

@@ -8,6 +8,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
+	import { withBase } from '#lib/paths.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import {
@@ -18,6 +19,7 @@
 	} from '#lib/api/settings.js';
 	import ArrApiKey from './ArrApiKey.svelte';
 	import InstallCountSection from './InstallCountSection.svelte';
+	import SeerrCompatSection from './SeerrCompatSection.svelte';
 
 	let { data }: { data: LayoutData } = $props();
 
@@ -576,6 +578,13 @@
 			<ArrApiKey apiKey={data.arrApiKey} />
 		</div>
 	</SettingsSection>
+
+	{#if data.seerrSync}
+		<SeerrCompatSection
+			initial={data.seerrSync}
+			defaultCallbackUrl={externalUrl || page.url.origin + withBase('')}
+		/>
+	{/if}
 
 	{#if data.installCount}
 		<InstallCountSection status={data.installCount} />

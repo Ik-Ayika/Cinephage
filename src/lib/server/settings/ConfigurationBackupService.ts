@@ -446,6 +446,7 @@ function isKeyValueSecretEntry(tableName: TableName, row: Record<string, unknown
 			'trakt_client_secret',
 			'jackett_connection',
 			'prowlarr_connection',
+			'seerr_sync',
 			'mail_server'
 		].includes(row.key);
 	}

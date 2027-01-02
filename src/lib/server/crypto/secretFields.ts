@@ -128,6 +128,7 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 			'trakt_client_secret',
 			'jackett_connection',
 			'prowlarr_connection',
+			'seerr_sync',
 			'mail_server'
 		]
 	},

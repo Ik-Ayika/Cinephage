@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
 import { isArrCompatEnabled } from '#lib/server/arr/arrCompatSettings.js';
 import { getInstallCountStatus } from '#lib/server/install-count/InstallCountService.js';
+import { getSeerrSyncService } from '#lib/server/seerr-sync/SeerrSyncService.js';
 import { getTraktApp } from '#lib/server/trakt/TraktClient.js';
 
 const logger = createChildLogger({ module: 'SystemSettingsLayout', logDomain: 'system' });
@@ -58,6 +59,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			arrApiKey,
 			externalUrl,
 			arrCompatEnabled: isArrCompatEnabled(),
+			seerrSync: await getSeerrSyncService().overview(),
 			tmdb: {
 				hasApiKey: !!apiKeySetting,
 				configured: !!apiKeySetting
@@ -85,6 +87,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			arrApiKey: null,
 			externalUrl: null,
 			arrCompatEnabled: false,
+			seerrSync: null,
 			tmdb: { hasApiKey: false, configured: false },
 			metadataProviders: {
 				animeEnrichmentEnabled: true

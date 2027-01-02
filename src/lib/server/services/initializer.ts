@@ -41,6 +41,7 @@ import { getInstallCountService } from '#lib/server/install-count/InstallCountSe
 import { ensureInstallId } from '#lib/server/install-id.js';
 import { getDebridPollService } from '#lib/server/downloadClients/debrid/DebridPollService.js';
 import { getRequestAvailabilityProjector } from '#lib/server/requests/RequestAvailabilityProjector.js';
+import { getSeerrSyncService } from '#lib/server/seerr-sync/SeerrSyncService.js';
 
 const logger = createChildLogger({ module: 'Initializer', logDomain: 'system' });
 
@@ -158,6 +159,8 @@ async function initializeServices(): Promise<void> {
 			// monitoring scheduler separately.
 			getRequestAvailabilityProjector().start();
 			logger.info('Request availability projector started');
+
+			await getSeerrSyncService().start();
 
 			await initializeProviderFactory();
 			logger.info('Provider registry initialized with 13 providers');

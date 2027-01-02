@@ -1930,6 +1930,13 @@ const TABLE_DEFINITIONS: string[] = [
 		"updated_at" text NOT NULL
 	)`,
 
+	// No migration of its own in this build, so that 246 stays free for upstream's.
+	`CREATE TABLE IF NOT EXISTS "seerr_request_links" (
+		"request_id" text PRIMARY KEY NOT NULL,
+		"seerr_request_id" integer NOT NULL UNIQUE,
+		"created_at" text NOT NULL
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS "request_notifications" (
 		"id" text PRIMARY KEY NOT NULL,
 		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,

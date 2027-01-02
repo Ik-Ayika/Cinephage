@@ -38,7 +38,8 @@
 		'notification',
 		'usenet-server',
 		'subtitle-provider',
-		'livetv-account'
+		'livetv-account',
+		'request-sync'
 	];
 
 	const STATUS_ORDER: IntegrationStatus[] = [
@@ -65,6 +66,8 @@
 				return m.settings_integrationHealth_kindSubtitleProvider();
 			case 'livetv-account':
 				return m.settings_integrationHealth_kindLiveTvAccount();
+			case 'request-sync':
+				return m.settings_integrationHealth_kindRequestSync();
 		}
 	}
 

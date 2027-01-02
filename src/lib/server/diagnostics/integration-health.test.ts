@@ -8,10 +8,12 @@ import {
 	normalizeIndexer,
 	normalizeLiveTvAccount,
 	normalizeNotification,
+	normalizeSeerrSync,
 	normalizeSubtitleProvider,
 	normalizeTestedServer,
 	type IndexerRow
 } from './integration-health.js';
+import type { SeerrSyncOverview } from '#lib/shared/seerr-sync.js';
 
 const NOW = Date.parse('2026-12-21T12:00:00.000Z');
 const PAST = '2026-12-21T10:00:00.000Z';
@@ -34,6 +36,58 @@ function indexer(overrides: Partial<IndexerRow> = {}): IndexerRow {
 		...overrides
 	};
 }
+
+describe('normalizeSeerrSync', () => {
+	const sync = (
+		status: Partial<SeerrSyncOverview['status']> = {},
+		config: Partial<SeerrSyncOverview['config']> = {}
+	) =>
+		normalizeSeerrSync({
+			config: {
+				enabled: true,
+				url: 'http://seerr:5055',
+				hasApiKey: true,
+				callbackUrl: '',
+				autoSyncAccounts: true,
+				accounts: {},
+				...config
+			},
+			status: {
+				lastCheckAt: PAST,
+				lastSuccessAt: PAST,
+				lastError: null,
+				webhook: 'connected',
+				skipped: [],
+				...status
+			}
+		});
+
+	it('has no row without a Seerr, and a disabled one while it is off', () => {
+		expect(sync({}, { url: '' })).toBeNull();
+		expect(sync({ lastCheckAt: null }, { enabled: false })).toMatchObject({
+			status: 'disabled',
+			lastKnownStatus: 'untested'
+		});
+	});
+
+	it('fails with the last check', () => {
+		expect(sync()).toMatchObject({ status: 'healthy', lastError: null });
+		expect(sync({ lastError: 'No access' })).toMatchObject({
+			status: 'failing',
+			lastError: 'No access'
+		});
+	});
+
+	it('warns about what an admin can change, and only that', () => {
+		const skip = { madeIn: 'seerr', title: 'The Matrix' } as const;
+		expect(sync({ webhook: 'in_use' })?.status).toBe('warning');
+		expect(sync({ skipped: [{ ...skip, reason: '4k' }] })?.status).toBe('healthy');
+		expect(sync({ skipped: [{ ...skip, reason: 'unmatched_user' }] })).toMatchObject({
+			status: 'warning',
+			lastError: expect.stringContaining('The Matrix')
+		});
+	});
+});
 
 describe('normalizeIndexer', () => {
 	it('reports a healthy indexer and its settings page', () => {

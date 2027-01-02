@@ -2,13 +2,15 @@
  * One view of every integration's health, read from the state each subsystem
  * already persists (indexer_status, download_clients.health, the last test of
  * media servers, Usenet servers and Live TV accounts, notification delivery
- * failures, subtitle provider failures). Nothing here probes anything on its
+ * failures, subtitle provider failures) or, for the Seerr sync, the outcome of
+ * its last check. Nothing here probes anything on its
  * own: `listIntegrationHealth` only reads, and `testIntegration` runs the same
  * test the integration's own settings page runs, so its result is recorded the
  * way that test already records it.
  */
 
 import { eq } from 'drizzle-orm';
+import type { SeerrSyncOverview, SeerrSyncSkipReason } from '#lib/shared/seerr-sync.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	downloadClients,
@@ -28,7 +30,8 @@ export const INTEGRATION_KINDS = [
 	'notification',
 	'usenet-server',
 	'subtitle-provider',
-	'livetv-account'
+	'livetv-account',
+	'request-sync'
 ] as const;
 
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
@@ -69,7 +72,8 @@ const SETTINGS_HREF: Record<IntegrationKind, string> = {
 	notification: '/settings/integrations/notifications',
 	'usenet-server': '/settings/integrations/nntp-servers',
 	'subtitle-provider': '/settings/library/languages?tab=providers',
-	'livetv-account': '/settings/integrations/livetv?tab=accounts'
+	'livetv-account': '/settings/integrations/livetv?tab=accounts',
+	'request-sync': '/settings/system/general'
 };
 
 export function isIntegrationKind(value: string): value is IntegrationKind {
@@ -342,6 +346,48 @@ export function normalizeLiveTvAccount(row: LiveTvAccountRow): IntegrationHealth
 	});
 }
 
+/** The reasons somebody can do something about. */
+const SEERR_SKIPS: Partial<Record<SeerrSyncSkipReason, string>> = {
+	unmatched_user: 'the person has no account on the other side',
+	not_allowed: 'the person may not make requests here',
+	refused: 'Seerr refused it'
+};
+
+/** Null while no Seerr has been set up. */
+export function normalizeSeerrSync({
+	config,
+	status
+}: SeerrSyncOverview): IntegrationHealth | null {
+	if (!config.url) return null;
+	const problems: string[] = [];
+	if (status.webhook === 'in_use') {
+		problems.push(
+			'The webhook of Seerr is used for something else, so Seerr is asked every minute'
+		);
+	} else if (status.webhook === 'failed') {
+		problems.push('The webhook of Seerr could not be set up, so Seerr is asked every minute');
+	}
+	for (const { title, reason, detail } of status.skipped) {
+		const why = SEERR_SKIPS[reason];
+		if (why) problems.push(`${title} was not synced: ${detail ? `${why} (${detail})` : why}`);
+	}
+	let lastKnownStatus: IntegrationHealth['lastKnownStatus'];
+	if (status.lastError) lastKnownStatus = 'failing';
+	else if (!status.lastCheckAt) lastKnownStatus = 'untested';
+	else lastKnownStatus = problems.length > 0 ? 'warning' : 'healthy';
+	return finish('request-sync', {
+		id: 'seerr',
+		name: 'Seerr',
+		type: null,
+		enabled: config.enabled,
+		lastKnownStatus,
+		lastCheckedAt: status.lastCheckAt,
+		lastSuccessAt: status.lastSuccessAt,
+		lastError: status.lastError ?? (lastKnownStatus === 'warning' ? problems.join('. ') : null),
+		consecutiveFailures: null
+	});
+}
+
 // ---------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------
@@ -442,6 +488,9 @@ export async function listIntegrationHealth(now = Date.now()): Promise<Integrati
 				.from(livetvAccounts)
 		]);
 
+	const { getSeerrSyncService } = await import('#lib/server/seerr-sync/SeerrSyncService.js');
+	const seerrSync = normalizeSeerrSync(await getSeerrSyncService().overview());
+
 	return [
 		...indexerRows.map(normalizeIndexer),
 		...clientRows.map(normalizeDownloadClient),
@@ -449,7 +498,8 @@ export async function listIntegrationHealth(now = Date.now()): Promise<Integrati
 		...notificationRows.map(normalizeNotification),
 		...nntpRows.map((row) => normalizeTestedServer('usenet-server', { ...row, type: null })),
 		...subtitleRows.map((row) => normalizeSubtitleProvider(row, now)),
-		...tvRows.map(normalizeLiveTvAccount)
+		...tvRows.map(normalizeLiveTvAccount),
+		...(seerrSync ? [seerrSync] : [])
 	];
 }
 
@@ -556,6 +606,25 @@ export async function testIntegration(
 			if (!(await manager.getAccount(id))) return null;
 			const result = await manager.testAccount(id);
 			return done(result.success, result.error);
+		}
+		case 'request-sync': {
+			if (id !== 'seerr') return null;
+			const { getSeerrSyncService } = await import('#lib/server/seerr-sync/SeerrSyncService.js');
+			const service = getSeerrSyncService();
+			const { config } = await service.overview();
+			if (!config.url) return null;
+			if (!config.enabled) {
+				// Only a look: nothing may be synced while it is off.
+				try {
+					await service.people();
+					return done(true);
+				} catch (error) {
+					return done(false, errorMessage(error));
+				}
+			}
+			await service.check();
+			const { lastError } = (await service.overview()).status;
+			return done(!lastError, lastError ?? undefined);
 		}
 	}
 }

@@ -5217,6 +5217,18 @@ export const watchlistItems = sqliteTable(
 	(table) => [primaryKey({ columns: [table.accountId, table.externalKey] })]
 );
 
+/**
+ * Pairs a request with the one in Seerr. No foreign key: the pair outlives the
+ * request, so that one removed here does not come back from Seerr.
+ */
+export const seerrRequestLinks = sqliteTable('seerr_request_links', {
+	requestId: text('request_id').primaryKey(),
+	seerrRequestId: integer('seerr_request_id').notNull().unique(),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
 export type WatchlistAccountRecord = typeof watchlistAccounts.$inferSelect;
 
 export type RequestRecord = typeof requests.$inferSelect;

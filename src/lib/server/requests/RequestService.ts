@@ -919,6 +919,68 @@ export class RequestService {
 		return this.approveInternal(requestId, admin, false);
 	}
 
+	/** An approval given in Seerr. Nobody here decided, so no name is recorded. */
+	async approveFromSync(requestId: string) {
+		return this.approveInternal(requestId, null, false);
+	}
+
+	/**
+	 * The same for a title Seerr has put in the library already, through the
+	 * Radarr/Sonarr API: takes the approval over without a second search.
+	 * False when the library is not after the title (yet), and nothing changed.
+	 */
+	async approveInLibrary(requestId: string): Promise<boolean> {
+		const request = await this.getRequest(requestId);
+		const { tmdbId, mediaType } = request;
+		if (request.status !== 'pending' || tmdbId === null || mediaType === 'music') return false;
+
+		let link: { movieId: string } | { seriesId: string } | null = null;
+		if (mediaType === 'movie') {
+			const [movie] = await db
+				.select({ id: movies.id, monitored: movies.monitored })
+				.from(movies)
+				.where(eq(movies.tmdbId, tmdbId))
+				.limit(1);
+			if (movie?.monitored) link = { movieId: movie.id };
+		} else {
+			const show = await findLibrarySeries({ tmdbId });
+			const wanted = request.seasons ?? [];
+			if (show && wanted.length > 0) {
+				const state = await getSeriesLibraryState(tmdbId, wanted);
+				const covered = wanted.every(
+					(season) => state.completeSeasons.has(season) || state.monitoredSeasons.has(season)
+				);
+				if (covered) link = { seriesId: show.id };
+			}
+		}
+		if (!link) return false;
+
+		const now = new Date().toISOString();
+		const claimed = await db
+			.update(requests)
+			.set({ ...link, status: 'approved', decidedAt: now, expiresAt: null, updatedAt: now })
+			.where(and(eq(requests.id, requestId), eq(requests.status, 'pending')))
+			.returning();
+		// Decided by somebody else in the meantime, which is just as well.
+		if (claimed.length === 0) return true;
+		if (await this.evaluatePredicate(claimed[0])) {
+			await this.markFulfilled(claimed[0], 'request_fulfilled');
+		} else {
+			await getRequestNotificationService().notifyUser(
+				request.requestedBy,
+				'request_approved',
+				{ title: request.title, mediaType },
+				request.id
+			);
+		}
+		requestStreamEvents.emitRefresh({
+			requesterId: request.requestedBy,
+			requestId: request.id,
+			timestamp: now
+		});
+		return true;
+	}
+
 	/**
 	 * @param actor null for system re-drives (awaiting-target sweep); such
 	 * approvals record no decidedBy instead of faking a user FK.
@@ -1313,7 +1375,7 @@ export class RequestService {
 		return resolveDefaultRootFolderId(mediaType, tmdbId);
 	}
 
-	async decline(requestId: string, admin: RequesterContext, reason: string) {
+	async decline(requestId: string, admin: RequesterContext | null, reason: string) {
 		const request = await this.getRequest(requestId);
 		if (!['pending', 'awaiting_target', 'approved', 'failed'].includes(request.status)) {
 			throw new RequestError(

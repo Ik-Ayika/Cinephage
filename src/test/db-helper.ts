@@ -32,6 +32,7 @@ const STORAGE_TABLES = [
 
 const CORE_TABLES = [
 	'devices',
+	'seerrRequestLinks',
 	'livetvRecordings',
 	'livetvRecordingRules',
 	'cleanupItems',

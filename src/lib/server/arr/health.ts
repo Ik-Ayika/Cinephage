@@ -26,7 +26,8 @@ const SOURCE: Record<IntegrationKind, string> = {
 	'media-server': 'MediaServerCheck',
 	'usenet-server': 'UsenetServerCheck',
 	'subtitle-provider': 'SubtitleProviderCheck',
-	'livetv-account': 'LiveTvAccountCheck'
+	'livetv-account': 'LiveTvAccountCheck',
+	'request-sync': 'RequestSyncCheck'
 };
 
 const NOUN: Record<IntegrationKind, string> = {
@@ -36,7 +37,8 @@ const NOUN: Record<IntegrationKind, string> = {
 	'media-server': 'Media server',
 	'usenet-server': 'Usenet server',
 	'subtitle-provider': 'Subtitle provider',
-	'livetv-account': 'Live TV account'
+	'livetv-account': 'Live TV account',
+	'request-sync': 'Request sync'
 };
 
 export function toHealthEntries(integrations: IntegrationHealth[]): Record<string, unknown>[] {
